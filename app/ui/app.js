@@ -154,6 +154,7 @@ const PAGES = [
   { id: "topology", label: "Devices", icon: "net" },
   { id: "health", label: "Health Check", icon: "health" },
   { id: "command", label: "Command Center", icon: "server" },
+  { id: "workload", label: "Workload Modes", icon: "perf" },
   { id: "appliances", label: "Network & Media", icon: "net" },
   { id: "fleet", label: "Machines", icon: "server" },
   { sec: "Clean" },
@@ -990,6 +991,135 @@ async function drawRemoteAccess() {
   }
 }
 
+// -------------------------------------------------------- workload modes ----
+const WORKLOAD_MODES = Object.freeze({
+  programming: { label: "Programming", policy: "Keep the verified coding runtime available. No experimental all-GPU profile." },
+  designer: { label: "Designer", policy: "Reserve the dedicated GPU for the design runtime; never pause an unconfirmed workload." },
+  hybrid: { label: "Hybrid", policy: "Preview coding and design on separate, explicitly assigned GPUs." },
+});
+const WORKLOAD_PLAN_MAX = 64 * 1024;
+const WORKLOAD_UNITS = new Set(["strata.service", "comfyui.service", "arcforge-worker.service", "mw-audio.service"]);
+
+function workloadPlan(value, mode) {
+  const validRows = (rows) => Array.isArray(rows) && rows.length <= 32 && rows.every((row) =>
+    row && ["start", "stop"].includes(row.action) &&
+    WORKLOAD_UNITS.has(row.unit));
+  if (!Object.hasOwn(WORKLOAD_MODES, mode) ||
+      !value || value.schema !== 1 || value.mode !== mode || value.execution_enabled !== false ||
+      !["blocked", "ready", "already_active"].includes(value.status) || !validRows(value.operations) ||
+      !validRows(value.rollback) || !Array.isArray(value.blockers) || value.blockers.length > 32 ||
+      value.blockers.some((row) => !row || typeof row.detail !== "string" || row.detail.length > 300) ||
+      (value.status === "blocked" && (value.operations.length !== 0 || value.rollback.length !== 0)) ||
+      (value.status !== "blocked" && (!["synthetic", "trusted_local"].includes(value.source) ||
+        ![value.inventory_id, value.plan_id].every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) ||
+        !Number.isFinite(value.observed_at) || !Number.isFinite(value.expires_at) ||
+        value.observed_at <= 0 || value.expires_at !== value.observed_at + 30))) {
+    throw new Error("This is not a valid preview for the selected mode.");
+  }
+  return value;
+}
+
+VIEWS.workload = function workloadView() {
+  const page = $("#page");
+  page.innerHTML = '<section class="card stack" aria-labelledby="workload-title"><h2 id="workload-title">GPU workload modes</h2>' +
+    '<p class="muted">Preview only. These buttons do not start, stop, or reserve anything.</p>' +
+    '<div class="row" style="flex-wrap:wrap;gap:8px" role="group" aria-label="Preview mode">' +
+    Object.entries(WORKLOAD_MODES).map(([id, mode]) =>
+      '<button type="button" class="btn" data-workload-mode="' + id + '" aria-pressed="false" style="min-height:44px">' +
+      mode.label + '</button>').join("") + '</div>' +
+    '<p id="workload-status" role="status" aria-live="polite">Choose Programming, Designer, or Hybrid.</p>' +
+    '<p id="workload-policy"></p><label for="workload-file" id="workload-label" hidden>Optional: review a saved dry-run JSON</label>' +
+    '<input type="file" id="workload-file" accept=".json,application/json" disabled hidden>' +
+    '<div id="workload-plan" hidden></div></section>';
+
+  const panel = $("#workload-title", page).parentNode;
+  const buttons = $$("[data-workload-mode]", panel);
+  const status = $("#workload-status", panel);
+  const policy = $("#workload-policy", panel);
+  const input = $("#workload-file", panel);
+  const output = $("#workload-plan", panel);
+  let mode = "", epoch = 0;
+  const reset = () => { output.replaceChildren(); output.hidden = true; };
+  const line = (tag, text) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    output.append(node);
+  };
+  const active = (request) => request === epoch && panel.isConnected;
+  function drawPlan(plan, origin) {
+    status.textContent = origin === "saved"
+      ? "Saved preview loaded. It is not a live status check."
+      : "MWM preview returned. No services were changed.";
+    const names = {blocked: "Blocked", ready: "Ready in saved snapshot", already_active: "Already active in saved snapshot"};
+    if (plan.expires_at && Date.now() / 1000 >= plan.expires_at) {
+      line("h3", "Saved preview expired");
+      line("p", "Generate a fresh snapshot before relying on these steps.");
+    } else {
+      line("h3", names[plan.status]);
+    }
+    if (plan.source === "synthetic") line("p", "Synthetic fixture, not a machine snapshot.");
+    for (const blocker of plan.blockers) line("p", blocker.detail);
+    for (const [label, rows] of [["Proposed steps", plan.operations], ["Rollback steps", plan.rollback]]) {
+      if (!rows.length) continue;
+      line("h4", label);
+      const list = document.createElement("ol");
+      for (const step of rows) {
+        const item = document.createElement("li");
+        item.textContent = step.action + " " + step.unit;
+        list.append(item);
+      }
+      output.append(list);
+    }
+    if (plan.operations.some((step) => step.action === "stop")) {
+      line("p", "This plan would interrupt a service. Review and explicitly approve downtime before any future execution.");
+    }
+    output.hidden = false;
+  }
+  for (const button of buttons) {
+    button.addEventListener("click", async () => {
+      const selected = button.dataset.workloadMode;
+      if (!Object.hasOwn(WORKLOAD_MODES, selected)) return;
+      mode = selected;
+      const request = ++epoch;
+      reset();
+      for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
+      input.value = "";
+      input.hidden = input.disabled = false;
+      $("#workload-label", panel).hidden = false;
+      policy.textContent = WORKLOAD_MODES[selected].policy + " Any future change that interrupts a service requires separate approval.";
+      if (DEMO) {
+        status.textContent = WORKLOAD_MODES[selected].label + " preview selected. Live status not checked.";
+        return;
+      }
+      status.textContent = "Checking the " + WORKLOAD_MODES[selected].label + " preview…";
+      try {
+        // Consult only the app or browser server that is already hosting the UI.
+        // Never send this request to a saved remote machine or include telemetry.
+        const plan = workloadPlan(await localInvoke("ai_mode_plan", {mode: selected}), selected);
+        if (active(request)) drawPlan(plan, "host");
+      } catch {
+        if (active(request)) status.textContent =
+          "MWM could not load this preview. You can retry or review a saved preview below.";
+      }
+    });
+  }
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file || !mode) return;
+    const selected = mode;
+    const request = ++epoch;
+    reset();
+    status.textContent = "Reading local preview…";
+    try {
+      if (file.size < 1 || file.size > WORKLOAD_PLAN_MAX) throw new Error("Preview file must be between 1 byte and 64 KiB.");
+      const plan = workloadPlan(JSON.parse(await file.text()), selected);
+      if (active(request)) drawPlan(plan, "saved");
+    } catch (error) {
+      if (active(request)) status.textContent = error instanceof SyntaxError
+        ? "Could not read this JSON preview." : error.message;
+    }
+  });
+};
 // ============================================================== boot ====
 document.addEventListener("DOMContentLoaded", async function boot() {
   renderNav();
