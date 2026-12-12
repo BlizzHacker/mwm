@@ -1,0 +1,1 @@
+{"blockers": [], "execution_enabled": false, "expires_at": 1700000030.0, "inventory_id": "dda8480bd1bad9a78f6b4610fad9f33b31270ad9ae2a5873724fc4fc8f3662db", "mode": "hybrid", "observed_at": 1700000000.0, "operations": [], "plan_id": "c9238fd325f0c459d8cc12a806775397101b4163ae0b2f352c3c3d15f33afb98", "rollback": [], "schema": 1, "source": "synthetic", "status": "already_active"}

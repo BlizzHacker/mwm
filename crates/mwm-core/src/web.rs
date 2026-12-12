@@ -315,3 +315,46 @@ mod asset_tests {
         assert!(missing.is_empty(), "index.html references assets not embedded in mwm serve: {missing:?}");
     }
 }
+
+#[cfg(test)]
+mod ai_mode_http_tests {
+    use super::handle;
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+        time::Duration,
+    };
+    use tiny_http::Server;
+
+    fn preview_request(token: Option<&str>) -> (u16, String) {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let thread = std::thread::spawn(move || {
+            let request = server.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+            handle(request, "fixture-local-token", true);
+        });
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let body = r#"{"mode":"hybrid"}"#;
+        let authorization = token.map_or(String::new(), |value| format!("X-MWM-Token: {value}\r\n"));
+        write!(stream, "POST /api/ai_mode_plan HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{authorization}\r\n{body}",
+               body.len()).unwrap();
+        let mut result = String::new();
+        stream.read_to_string(&mut result).unwrap();
+        thread.join().unwrap();
+        let (header, body) = result.split_once("\r\n\r\n").unwrap();
+        (header.split_whitespace().nth(1).unwrap().parse().unwrap(), body.to_owned())
+    }
+
+    #[test]
+    fn ai_preview_needs_existing_auth_and_works_read_only() {
+        assert_eq!(preview_request(None).0, 401);
+        assert_eq!(preview_request(Some("wrong")).0, 401);
+        let (status, body) = preview_request(Some("fixture-local-token"));
+        assert_eq!(status, 200);
+        let result: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(result["source"], "unavailable");
+        assert_eq!(result["execution_enabled"], false);
+        assert_eq!(result["operations"], serde_json::json!([]));
+    }
+}
