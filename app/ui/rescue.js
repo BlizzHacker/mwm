@@ -48,27 +48,27 @@ function drawRsHardware() {
   const mb = hw.motherboard || {};
   const gpuCards = gpus.map((g) => `<div class="card"><div class="spread"><div><div class="label">GPU</div><b>${esc(g.name || "Unknown GPU")}</b></div>${g.temp_c ? `<span class="pill ${+g.temp_c > 80 ? "high" : +g.temp_c > 65 ? "medium" : "low"}">${esc(g.temp_c)} °C</span>` : ""}</div>
     <div class="grid g4" style="gap:8px;margin-top:10px">
-      ${kv("VRAM", g.vram_mb ? `${g.vram_mb} MB` : g.vram_bytes ? bytes(g.vram_bytes) : null)}
-      ${kv("VRAM used", g.vram_used_mb ? `${g.vram_used_mb} MB` : g.vram_used_bytes ? bytes(g.vram_used_bytes) : null)}
-      ${kv("Core clock", g.clock_mhz ? `${g.clock_mhz} MHz` : null)}
-      ${kv("Utilization", g.util_percent != null ? `${g.util_percent} %` : null)}
-      ${kv("Power", g.power_w ? `${g.power_w} W` : null)}
-      ${kv("Driver", g.driver || null)}
-      ${kv("Resolution", g.resolution && g.resolution !== "0x0@0Hz" ? g.resolution : null)}
-      ${kv("Source", g.source || null)}
+      ${rescueKv("VRAM", g.vram_mb ? `${g.vram_mb} MB` : g.vram_bytes ? bytes(g.vram_bytes) : null)}
+      ${rescueKv("VRAM used", g.vram_used_mb ? `${g.vram_used_mb} MB` : g.vram_used_bytes ? bytes(g.vram_used_bytes) : null)}
+      ${rescueKv("Core clock", g.clock_mhz ? `${g.clock_mhz} MHz` : null)}
+      ${rescueKv("Utilization", g.util_percent != null ? `${g.util_percent} %` : null)}
+      ${rescueKv("Power", g.power_w ? `${g.power_w} W` : null)}
+      ${rescueKv("Driver", g.driver || null)}
+      ${rescueKv("Resolution", g.resolution && g.resolution !== "0x0@0Hz" ? g.resolution : null)}
+      ${rescueKv("Source", g.source || null)}
     </div></div>`).join("");
   box.innerHTML = `<div class="row"><button class="btn small" id="hw-re">⟳ Re-read sensors</button><span class="muted" style="align-self:center">Live from WMI / sysfs / nvidia-smi / dmidecode - nothing is faked; missing values mean the platform doesn't expose them.</span></div>
   <div class="grid g2" style="margin-top:12px">
     <div class="card"><div class="label">CPU</div><b>${esc(c.name || "Unknown CPU")}</b>
       <div class="grid g3" style="gap:8px;margin-top:10px">
-        ${kv("Cores", c.cores)}${kv("Threads", c.threads)}${kv("Speed", c.current_mhz ? `${c.current_mhz} MHz` : null)}
-        ${kv("Max", c.max_mhz ? `${c.max_mhz} MHz` : null)}${kv("Load", c.load_percent != null ? `${c.load_percent} %` : null)}${kv("Socket", c.socket || null)}
-        ${kv("Vendor", c.vendor || null)}
+        ${rescueKv("Cores", c.cores)}${rescueKv("Threads", c.threads)}${rescueKv("Speed", c.current_mhz ? `${c.current_mhz} MHz` : null)}
+        ${rescueKv("Max", c.max_mhz ? `${c.max_mhz} MHz` : null)}${rescueKv("Load", c.load_percent != null ? `${c.load_percent} %` : null)}${rescueKv("Socket", c.socket || null)}
+        ${rescueKv("Vendor", c.vendor || null)}
       </div></div>
     <div class="card"><div class="label">Motherboard / BIOS</div>
       <div class="grid g2" style="gap:8px;margin-top:10px">
-        ${kv("Board", [mb.manufacturer, mb.product].filter(Boolean).join(" ") || null)}
-        ${kv("BIOS", [mb.bios_vendor, mb.bios_version].filter(Boolean).join(" ") || null)}
+        ${rescueKv("Board", [mb.manufacturer, mb.product].filter(Boolean).join(" ") || null)}
+        ${rescueKv("BIOS", [mb.bios_vendor, mb.bios_version].filter(Boolean).join(" ") || null)}
       </div>
       <div class="label" style="margin-top:14px">Memory</div>
       ${sticks.length ? `<table class="table" style="margin-top:6px"><tbody>${sticks.map((s) => `<tr><td class="mono muted">${esc(s.slot || "?")}</td><td>${s.size_bytes ? bytes(s.size_bytes) : "?"}</td><td class="muted">${esc(s.speed_mts || s.configured_mts ? `${s.speed_mts || s.configured_mts} MT/s` : "")}</td><td class="muted">${esc(s.vendor || "")} ${esc(s.part || "")}</td></tr>`).join("")}</tbody></table>` : '<div class="muted" style="margin-top:6px">Stick details unavailable on this platform (needs admin/root for DMI).</div>'}
@@ -86,7 +86,7 @@ function drawRsHardware() {
   const kvfn = box.querySelectorAll("[data-kv]");
   void kvfn;
 }
-function kv(label, value) {
+function rescueKv(label, value) {
   return `<div><div class="label">${esc(label)}</div><div class="v">${value == null ? '<span class="muted">—</span>' : esc(String(value))}</div></div>`;
 }
 
