@@ -1,0 +1,1 @@
+{"blockers": [{"code": "queued_or_admission_unknown", "detail": "A service proposed for pause has work or lacks a verified admission drain."}], "execution_enabled": false, "mode": "programming", "operations": [], "rollback": [], "schema": 1, "status": "blocked"}

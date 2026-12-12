@@ -52,6 +52,7 @@ pub fn is_mutating_call(cmd: &str, args: &Value) -> bool {
 pub fn call(cmd: &str, a: &Value) -> Result<Value, String> {
     match cmd {
         "system_info" => ok(sys::info()),
+        "ai_mode_plan" => crate::ai_mode::plan(a),
         "cleaner_scan" => ok(cleaner::scan_all()),
         "cleaner_clean" => ok(cleaner::clean(&arg::<Vec<String>>(a, "ids")?)),
         "apps_list" => ok(apps::list(arg::<Option<bool>>(a, "store")?.unwrap_or(false))),
